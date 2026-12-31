@@ -166,9 +166,9 @@
     });
   }
   (function () {
-    var token = extractSetupToken(window.location.hash || "");
+    var token = extractSetupToken(window.location.hash || "") || extractSetupToken(window.location.search || "");
     if (!token) return;
-    try { history.replaceState(null, "", window.location.pathname + window.location.search); } catch (e) {}
+    try { var u = new URL(window.location.href); u.searchParams.delete("setup"); u.hash = ""; history.replaceState(null, "", u.pathname + u.search); } catch (e) {}
     startSetup(token);
   })();
 
