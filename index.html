@@ -55,7 +55,7 @@
   <section id="updateBox" aria-label="تحديث التطبيق">
     <button id="updateBtn" type="button">تحديث إلى أحدث إصدار</button>
     <p class="sub">إذا كان التطبيق القديم منصّبًا عندك، اضغط هذا الزر أولًا. سيُلغي النسخة القديمة المحفوظة على الجهاز ويعيد فتح أحدث صفحة، بلا حذف بياناتك على الخادم.</p>
-    <label for="setupPaste">رمز/رابط الإعداد من الأخت ناردين</label>
+    <label for="setupPaste">عندك رابط إعداد؟ الصقه هنا (احتياط فقط)</label>
     <input id="setupPaste" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="الصق رابط الإعداد الكامل أو الرمز وحده">
     <button id="openSetupBtn" type="button">فتح الإعداد واختيار رمزي</button>
     <p class="sub">أولًا افتح رابط الإعداد واختر رمزك الشخصي واحفظه، وبعدها سجّل الدخول برقم تعريفك ورمزك الجديد، ثم نزّل أحدث إصدار من الزر الذي يظهر لك.</p>
@@ -113,12 +113,35 @@
 
   function show(text, cls) { msg.textContent = text; msg.className = cls || ""; }
 
+  function normalizeDigits(text) {
+    return String(text || "")
+      .replace(/[٠-٩]/g, function (d) { return String(d.charCodeAt(0) - 0x660); })
+      .replace(/[۰-۹]/g, function (d) { return String(d.charCodeAt(0) - 0x6f0); });
+  }
+  function normalizeAccountId(text) {
+    var s = normalizeDigits(text).trim().toUpperCase().replace(/\s+/g, "");
+    var m = /^OBS-?(\d+)$/.exec(s);
+    return m ? "OBS-" + ("000" + m[1]).slice(-Math.max(3, m[1].length)) : s;
+  }
+  function normalizePin(text) { return normalizeDigits(text).trim(); }
   function call(body) {
+    var ctrl = ("AbortController" in window) ? new AbortController() : null;
+    var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 15000) : null;
     return fetch(GATEWAY_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body)
-    }).then(function (r) { return r.json(); });
+      body: JSON.stringify(body),
+      signal: ctrl ? ctrl.signal : undefined
+    }).then(function (r) {
+      return r.text().then(function (text) {
+        try { return JSON.parse(text); }
+        catch (e) { return { ok: false, messageAr: "رد الخادم غير مفهوم (" + r.status + "). حاول من جديد بعد قليل." }; }
+      });
+    }).catch(function (err) {
+      if (err && err.name === "AbortError")
+        return { ok: false, messageAr: "تأخر رد الخادم أكثر من 15 ثانية، فأوقفنا الانتظار. تحقق من الإنترنت وحاول من جديد." };
+      throw err;
+    }).finally(function () { if (timer) clearTimeout(timer); });
   }
 
   // عرض رقم أحدث إصدار وملاحظاته (بلا أي بيانات وبلا رابط تنزيل)
@@ -210,8 +233,8 @@
 
   document.getElementById("setupBtn").addEventListener("click", function () {
     var btn = this;
-    var pin = document.getElementById("setupPin").value;
-    var pin2 = document.getElementById("setupPin2").value;
+    var pin = normalizePin(document.getElementById("setupPin").value);
+    var pin2 = normalizePin(document.getElementById("setupPin2").value);
     if (!setupToken) { show("رابط الإعداد لم يعد صالحًا. اطلب رابطًا جديدًا.", "err"); return; }
     if (pin.length < 6) { show("اختر رمزًا من 6 خانات على الأقل.", "err"); return; }
     if (pin !== pin2) { show("الرمزان غير متطابقين. اكتبهما من جديد بهدوء.", "err"); return; }
@@ -223,9 +246,18 @@
       if (!res.ok) { show(res.messageAr || "تعذّر إنشاء الحساب.", "err"); return; }
       setupToken = null; // مات الرابط بعد أول استعمال
       document.getElementById("setupBox").classList.add("hidden");
-      document.getElementById("loginBox").classList.remove("hidden");
-      document.getElementById("accountId").value = res.account.id;
-      show("تم إنشاء حسابك وحفظ رمزك. الآن سجّل الدخول برقم تعريفك ورمزك لتنزيل التطبيق.", "ok");
+      if (res.sessionToken && res.account) {
+        sessionToken = res.sessionToken;
+        document.getElementById("welcome").textContent =
+          "أهلًا " + (res.account.displayName || "") + ". رقم تعريفك: " + res.account.id +
+          ". تم حفظ رمزك ودخلت مباشرة. اضغط الزر لتنزيل أحدث إصدار.";
+        document.getElementById("downloadBox").classList.remove("hidden");
+        show("تم إنشاء حسابك وحفظ رمزك ودخلت مباشرة.", "ok");
+      } else {
+        document.getElementById("loginBox").classList.remove("hidden");
+        if (res.account) document.getElementById("accountId").value = res.account.id;
+        show("تم إنشاء حسابك وحفظ رمزك. الآن سجّل الدخول برقم تعريفك ورمزك لتنزيل التطبيق.", "ok");
+      }
     }).catch(function () {
       btn.disabled = false;
       show("تعذّر الاتصال بالخادم. تحقق من الإنترنت وحاول من جديد بنفس الرابط.", "err");
@@ -234,8 +266,8 @@
 
   document.getElementById("loginBtn").addEventListener("click", function () {
     var btn = this;
-    var accountId = document.getElementById("accountId").value.trim();
-    var pin = document.getElementById("pin").value;
+    var accountId = normalizeAccountId(document.getElementById("accountId").value);
+    var pin = document.getElementById("pin").value.trim();
     if (!accountId || !pin) { show("اكتب رقم التعريف والرمز أولًا.", "err"); return; }
     if (GATEWAY_URL.indexOf("PUT_") === 0) {
       show("الصفحة غير مربوطة بالخادم بعد. تواصل مع مسؤول الخدمة.", "err"); return;
