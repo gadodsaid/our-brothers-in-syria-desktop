@@ -47,14 +47,16 @@
 <body>
 <main class="card">
   <h1>Our Brothers in Syria</h1>
-  <p class="sub" style="margin-bottom:8px">الإصدار ١ · نحو خدمة أفضل · فكرة Samuel Samaan</p>
+  <p class="sub" style="margin-bottom:8px"><span id="versionLine">نحو خدمة أفضل · فكرة Samuel Samaan</span></p>
   <p class="sub">هذا الرابط صار لتنزيل التطبيق المحمي فقط.<br>
   الدخول للمشرفين فقط، ولا اطلاع بلا حساب.<br>سجّل الدخول برقم التعريف والرمز، ثم نزّل أحدث إصدار.<br>
   الإصدار الجديد يستبدل الإصدارات قبله تمامًا ويحل محلها.</p>
 
   <section id="updateBox" aria-label="تحديث التطبيق">
-    <button id="updateBtn" type="button">تحديث إلى أحدث إصدار</button>
-    <p class="sub">إذا كان التطبيق القديم منصّبًا عندك، اضغط هذا الزر أولًا. سيُلغي النسخة القديمة المحفوظة على الجهاز ويعيد فتح أحدث صفحة، بلا حذف بياناتك على الخادم.</p>
+    <button id="checkBtn" type="button">تحقق من التحديثات</button>
+    <p class="sub">يُفحص أحدث إصدار تلقائيًا عند فتح هذه الصفحة، وهذا الزر يعيد الفحص متى شئت قبل الدخول، بلا أي بيانات. إن كان إصدارك أقل من أحدث إصدار، سجّل الدخول ثم اضغط «حدّث الآن»؛ يثبت فوق القديم بنفس التوقيع وبلا فقدان بيانات.</p>
+    <button id="updateBtn" type="button" style="background:#2a333f;color:#f3ead2">إلغاء النسخة القديمة وفتح أحدث صفحة</button>
+    <p class="sub">إذا كان التطبيق القديم منصّبًا عندك من المتصفح، اضغط هذا الزر أولًا. سيُلغي النسخة القديمة المحفوظة على الجهاز ويعيد فتح أحدث صفحة، بلا حذف بياناتك على الخادم.</p>
     <label for="setupPaste">عندك رابط إعداد؟ الصقه هنا (احتياط فقط)</label>
     <input id="setupPaste" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="الصق رابط الإعداد الكامل أو الرمز وحده">
     <button id="openSetupBtn" type="button">فتح الإعداد واختيار رمزي</button>
@@ -81,7 +83,8 @@
 
   <section id="downloadBox" class="hidden">
     <p class="sub" id="welcome"></p>
-    <button id="downloadBtn" type="button">تنزيل أحدث إصدار</button>
+    <button id="downloadBtn" type="button">حدّث الآن — تنزيل أحدث إصدار</button>
+    <button id="checkBtn2" type="button" style="background:#2a333f;color:#f3ead2">تحقق من التحديثات</button>
     <button id="logoutBtn" type="button" style="background:#2a333f;color:#f3ead2">تسجيل الخروج</button>
   </section>
 
@@ -144,15 +147,43 @@
     }).finally(function () { if (timer) clearTimeout(timer); });
   }
 
-  // عرض رقم أحدث إصدار وملاحظاته (بلا أي بيانات وبلا رابط تنزيل)
-  if (GATEWAY_URL.indexOf("PUT_") !== 0) {
+  // فحص أحدث إصدار بآلية الخادم نفسها (action: "version" العام):
+  // رقم الإصدار وملاحظاته فقط، بلا أي بيانات وبلا رابط تنزيل.
+  // يعمل تلقائيًا عند الفتح، وزرا «تحقق من التحديثات» (قبل الدخول وبعده)
+  // يعيدانه يدويًا. هذه الصفحة لا تعرف إصدار التطبيق المنصّب على الجهاز،
+  // لذلك لا تدّعي «أنت على أحدث إصدار»؛ تقول أحدث إصدار متاح ليقارنه
+  // المستخدم بإصداره داخل التطبيق (الإعدادات ← التحديثات).
+  function checkVersion(manual) {
+    var btns = [document.getElementById("checkBtn"),
+                document.getElementById("checkBtn2")];
+    if (GATEWAY_URL.indexOf("PUT_") === 0) {
+      if (manual) show("الصفحة غير مربوطة بالخادم بعد. تواصل مع مسؤول الخدمة.", "err");
+      return;
+    }
+    btns.forEach(function (b) { if (b) b.disabled = true; });
+    if (manual) show("جارٍ التحقق من التحديثات…");
     call({ action: "version" }).then(function (v) {
-      if (v && v.ok) {
-        document.getElementById("versionInfo").textContent =
-          "أحدث إصدار: " + v.versionName + (v.notesAr ? " — " + v.notesAr : "");
+      btns.forEach(function (b) { if (b) b.disabled = false; });
+      if (!v || !v.ok) {
+        if (manual) show((v && v.messageAr) || "تعذّر فحص التحديثات الآن. حاول من جديد بعد قليل.", "err");
+        return;
       }
-    }).catch(function () {});
+      document.getElementById("versionLine").textContent =
+        "أحدث إصدار: " + v.versionName + " · نحو خدمة أفضل · فكرة Samuel Samaan";
+      document.getElementById("versionInfo").textContent =
+        "أحدث إصدار متاح الآن: " + v.versionName +
+        (v.notesAr ? " — " + v.notesAr : "");
+      if (manual) show("أحدث إصدار متاح الآن هو (" + v.versionName + "). " +
+        "قارنه بإصدارك داخل التطبيق في الإعدادات؛ إن كان إصدارك هو نفسه فأنت على أحدث إصدار، " +
+        "وإن كان أقل سجّل الدخول هنا واضغط «حدّث الآن»، فيثبت فوق القديم بلا فقدان بيانات.", "ok");
+    }).catch(function () {
+      btns.forEach(function (b) { if (b) b.disabled = false; });
+      if (manual) show("تعذّر فحص التحديثات الآن. تحقق من الإنترنت وحاول من جديد.", "err");
+    });
   }
+  document.getElementById("checkBtn").addEventListener("click", function () { checkVersion(true); });
+  document.getElementById("checkBtn2").addEventListener("click", function () { checkVersion(true); });
+  checkVersion(false); // فحص تلقائي عند الفتح
 
   // رابط إعداد لمرة واحدة: يأتي بعد # فلا يصل إلى خادم الصفحة،
   // ونمسحه من شريط العنوان فورًا حتى لا يبقى في سجل المتصفح.
